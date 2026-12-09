@@ -10,6 +10,7 @@ path = "src/main/rust/lib.rs"
 
 [dependencies]
 itertools = "0.15.0"
+num = "0.4.3"
 
 [[bin]]
 name = "template"
