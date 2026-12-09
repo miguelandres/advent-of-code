@@ -9,6 +9,7 @@ name = "advent_of_code"
 path = "src/main/rust/lib.rs"
 
 [dependencies]
+itertools = "0.15.0"
 
 [[bin]]
 name = "template"
