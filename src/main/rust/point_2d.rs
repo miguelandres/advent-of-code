@@ -1,9 +1,6 @@
 use crate::direction_2d::Direction2D;
 use num::Num;
-use std::{
-    fmt::{Display, write},
-    hash::Hash,
-};
+use std::{fmt::Display, hash::Hash, ops::Add};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Point2D<T>
@@ -20,6 +17,20 @@ where
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "({}, {})", self.x, self.y)
+    }
+}
+
+impl<T> Add for Point2D<T>
+where
+    T: Num + Copy + Eq + Hash,
+{
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            x: self.x + other.x,
+            y: self.y + other.y,
+        }
     }
 }
 
