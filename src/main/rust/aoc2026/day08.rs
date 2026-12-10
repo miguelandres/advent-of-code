@@ -1,27 +1,30 @@
 use advent_of_code::utils::read_aoc_input;
 
-fn simulate(input: &str, step: usize) -> String {
-    let start = step - 1;
-    let mut selected_chars: Vec<char> = input.chars().skip(start).take(step).collect();
-    selected_chars.reverse();
-    let append: String = selected_chars.into_iter().collect();
-    format!("{input}{append}")
+fn get_password(seed: &[char], start: usize, length: usize) -> String {
+    let from = start - 1;
+    let to = from + length;
+    (from..to)
+        .map(|i| password_letter_at_index(seed, i))
+        .collect()
 }
 
-fn get_password(mut seed: String, start: usize, length: usize) -> String {
-    for step in 1.. {
-        if seed.len() >= start - 1 + length {
-            break;
-        }
-        seed = simulate(&seed, step);
+fn password_letter_at_index(seed: &[char], mut index: usize) -> char {
+    let size = seed.len();
+
+    while index >= size {
+        index -= size;
+        let n = (1 + 8 * index).isqrt().div_ceil(2);
+        let sum = n * (n - 1) / 2;
+
+        index = 2 * (n - 1) - (index - sum);
     }
 
-    seed.chars().skip(start - 1).take(length).collect()
+    seed[index]
 }
 
 fn main() {
-    let lines = read_aoc_input(2026, 08, 0);
-    let mut seed = lines[0].strip_prefix("Seed: ").unwrap().to_string();
+    let lines = read_aoc_input(2026, 08, 1);
+    let seed: Vec<char> = lines[0].strip_prefix("Seed: ").unwrap().chars().collect();
     let start = lines[1]
         .strip_prefix("Password start: ")
         .unwrap()
@@ -35,15 +38,8 @@ fn main() {
         .parse::<usize>()
         .unwrap();
 
-    for step in 1.. {
-        if seed.len() >= start - 1 + length {
-            break;
-        }
-        seed = simulate(&seed, step);
-    }
-
-    let result: String = get_password(seed.clone(), start, length);
+    let result: String = get_password(&seed, start, length);
     println!("Part 1 {result}");
-    let result: String = get_password(seed.clone(), start + 100_000_000_000_000, length);
+    let result: String = get_password(&seed, start + 100_000_000_000_000, length);
     println!("Part 2 {result}");
 }
