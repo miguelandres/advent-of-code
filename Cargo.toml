@@ -43,3 +43,7 @@ path = "src/main/rust/aoc2026/day05.rs"
 [[bin]]
 name = "aoc2026_day06"
 path = "src/main/rust/aoc2026/day06.rs"
+
+[[bin]]
+name = "aoc2026_day07"
+path = "src/main/rust/aoc2026/day07.rs"
