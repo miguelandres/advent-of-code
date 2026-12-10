@@ -72,6 +72,52 @@ where
         self.move_in_direction_with_multiplier(direction, T::one())
     }
 
+    pub fn move_in_matrix_direction(&self, direction: &Direction2D) -> Self {
+        self.move_in_matrix_direction_with_multiplier(direction, T::one())
+    }
+
+    pub fn move_in_matrix_direction_with_multiplier(
+        &self,
+        direction: &Direction2D,
+        multiplier: T,
+    ) -> Self {
+        match direction {
+            Direction2D::Down => Self {
+                x: self.x + multiplier,
+                y: self.y,
+            },
+            Direction2D::DownLeft => Self {
+                x: self.x + multiplier,
+                y: self.y - multiplier,
+            },
+            Direction2D::DownRight => Self {
+                x: self.x + multiplier,
+                y: self.y + multiplier,
+            },
+            Direction2D::Up => Self {
+                x: self.x - multiplier,
+                y: self.y,
+            },
+            Direction2D::UpLeft => Self {
+                x: self.x - multiplier,
+                y: self.y - multiplier,
+            },
+
+            Direction2D::UpRight => Self {
+                x: self.x - multiplier,
+                y: self.y + multiplier,
+            },
+            Direction2D::Left => Self {
+                x: self.x,
+                y: self.y - multiplier,
+            },
+            Direction2D::Right => Self {
+                x: self.x,
+                y: self.y + multiplier,
+            },
+        }
+    }
+
     pub fn move_in_direction_with_multiplier(
         &self,
         direction: &Direction2D,

@@ -12,18 +12,18 @@ pub enum Direction2D {
 
 pub const DIRECTIONS_WITH_DIAGONALS: [Direction2D; 8] = [
     Direction2D::Up,
+    Direction2D::UpLeft,
     Direction2D::UpRight,
+    Direction2D::Left,
     Direction2D::Right,
+    Direction2D::DownLeft,
     Direction2D::DownRight,
     Direction2D::Down,
-    Direction2D::DownLeft,
-    Direction2D::Left,
-    Direction2D::UpLeft,
 ];
 
 pub const DIRECTIONS_WITHOUT_DIAGONALS: [Direction2D; 4] = [
     Direction2D::Up,
-    Direction2D::Right,
     Direction2D::Left,
+    Direction2D::Right,
     Direction2D::Down,
 ];
