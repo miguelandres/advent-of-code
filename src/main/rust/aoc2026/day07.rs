@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use advent_of_code::{point_2d::Point2D, utils::read_aoc_input};
-use itertools::Itertools;
+use num::{BigRational, FromPrimitive, ToPrimitive, Zero};
 
 #[derive(Clone)]
 enum LocationInstruction {
@@ -36,126 +36,138 @@ fn parse_instruction(s: &String) -> (String, LocationInstruction) {
             LocationInstruction::Translated(parts.1.to_string(), Point2D::from_str(parts.0)),
         )
     } else {
-        panic!("unparseable instruction")
+        panic!("unparseable instruction: {s}")
     }
 }
 
-fn resolve_exhaustive(
-    original_instructions: &mut Vec<(String, LocationInstruction)>,
-    resolved_instructions: &mut HashMap<String, Point2D<i64>>,
-) {
-    let mut run = true;
-    while run && !original_instructions.is_empty() {
-        run = false;
-        // copy so that we can mutate original instructions
-        let all_pending = original_instructions
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.clone()))
-            .collect_vec();
-        original_instructions.clear();
-        for (key, val) in all_pending {
-            let known_location_for_key = resolved_instructions.get(&key).copied();
-            match (known_location_for_key, val.clone()) {
-                (None, LocationInstruction::At(point)) => {
-                    // Shouldn't happen but, whatever,if it does:
-                    resolved_instructions.insert(key.clone(), point.clone());
-                    run = true;
-                }
-                (Some(_), LocationInstruction::At(_)) => {
-                    // Already existing, noop
-                }
-                (None, LocationInstruction::Between(id_1, id_2)) => {
-                    match (
-                        resolved_instructions.get(&id_1).copied(),
-                        resolved_instructions.get(&id_2).copied(),
-                    ) {
-                        (Some(p1), Some(p2)) => {
-                            resolved_instructions.insert(key.to_string(), p1.mid_point(&p2));
-                            //This instruction is completed now.
-                            run = true;
-                        }
-                        (_, _) => {
-                            // There are 2+ unknowns here, do nothing.
-                            original_instructions.push((key.clone(), val.clone()));
-                        }
-                    }
-                }
-                (Some(loc_for_key), LocationInstruction::Between(id_1, id_2)) => {
-                    match (
-                        resolved_instructions.get(&id_1).copied(),
-                        resolved_instructions.get(&id_2).copied(),
-                    ) {
-                        (Some(_), Some(_)) => {
-                            // Nothing to do here
-                            // This instruction is completed now
-                        }
-                        (Some(existing_p), None) => {
-                            let unknown_p = Point2D::<i64>::new(
-                                loc_for_key.x * 2 - existing_p.x,
-                                loc_for_key.y * 2 - existing_p.y,
-                            );
-                            resolved_instructions.insert(id_2.to_string(), unknown_p);
-                            run = true;
-                        }
-                        (None, Some(existing_p)) => {
-                            let unknown_p = Point2D::<i64>::new(
-                                loc_for_key.x * 2 - existing_p.x,
-                                loc_for_key.y * 2 - existing_p.y,
-                            );
-                            resolved_instructions.insert(id_1.to_string(), unknown_p);
-                            run = true;
-                        }
-                        (None, None) => {
-                            // NOP
-                            // Readd this instruction since it's still pending
-                            original_instructions.push((key.clone(), val.clone()));
-                        }
-                    }
-                }
-                (None, LocationInstruction::Translated(other_id, translation)) => {
-                    if let Some(loc_for_other) = resolved_instructions.get(&other_id).copied() {
-                        resolved_instructions.insert(key.clone(), loc_for_other + translation);
-                        run = true;
-                    } else {
-                        original_instructions.push((key.clone(), val.clone()));
-                    }
-                }
-                (Some(loc_for_key), LocationInstruction::Translated(other_id, translation)) => {
-                    if let None = resolved_instructions.get(&other_id) {
-                        resolved_instructions.insert(other_id, loc_for_key - translation);
-                        run = true;
-                    }
-                }
+struct LinearRow {
+    coeffs: BTreeMap<usize, BigRational>,
+    rhs_x: BigRational,
+    rhs_y: BigRational,
+}
+
+fn add_coeff(coeffs: &mut BTreeMap<usize, BigRational>, col: usize, delta: i64) {
+    let entry = coeffs.entry(col).or_insert_with(BigRational::zero);
+    *entry += BigRational::from_i64(delta).unwrap();
+    if entry.is_zero() {
+        coeffs.remove(&col);
+    }
+}
+
+/// Solves the linear system defined by `instructions` for `target` via sparse Gaussian elimination.
+/// Putting `target` in the last column guarantees that if `target` is uniquely determined,
+/// its pivot row has no other non-zero columns (`1 * target = (rhs_x, rhs_y)`).
+fn solve_for_target(instructions: &[(String, LocationInstruction)], target: &str) -> Point2D<i64> {
+    let mut all_vars: BTreeSet<&str> = BTreeSet::new();
+    for (lhs, instr) in instructions {
+        all_vars.insert(lhs.as_str());
+        match instr {
+            LocationInstruction::At(_) => {}
+            LocationInstruction::Between(a, b) => {
+                all_vars.insert(a.as_str());
+                all_vars.insert(b.as_str());
+            }
+            LocationInstruction::Translated(src, _) => {
+                all_vars.insert(src.as_str());
             }
         }
     }
+
+    assert!(
+        all_vars.remove(target),
+        "target {target} not found in input"
+    );
+    let mut var_to_col: HashMap<&str, usize> = all_vars
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| (name, i))
+        .collect();
+    let target_col = var_to_col.len();
+    var_to_col.insert(target, target_col);
+
+    let mut pivots: HashMap<usize, LinearRow> = HashMap::new();
+
+    for (lhs, instr) in instructions {
+        let mut coeffs = BTreeMap::new();
+        let (rhs_x, rhs_y) = match instr {
+            LocationInstruction::At(p) => {
+                add_coeff(&mut coeffs, var_to_col[lhs.as_str()], 1);
+                (
+                    BigRational::from_i64(p.x).unwrap(),
+                    BigRational::from_i64(p.y).unwrap(),
+                )
+            }
+            LocationInstruction::Between(a, b) => {
+                add_coeff(&mut coeffs, var_to_col[lhs.as_str()], 2);
+                add_coeff(&mut coeffs, var_to_col[a.as_str()], -1);
+                add_coeff(&mut coeffs, var_to_col[b.as_str()], -1);
+                (BigRational::zero(), BigRational::zero())
+            }
+            LocationInstruction::Translated(src, d) => {
+                add_coeff(&mut coeffs, var_to_col[lhs.as_str()], 1);
+                add_coeff(&mut coeffs, var_to_col[src.as_str()], -1);
+                (
+                    BigRational::from_i64(d.x).unwrap(),
+                    BigRational::from_i64(d.y).unwrap(),
+                )
+            }
+        };
+
+        let mut row = LinearRow {
+            coeffs,
+            rhs_x,
+            rhs_y,
+        };
+
+        while let Some((&col, coeff)) = row.coeffs.first_key_value() {
+            let factor = coeff.clone();
+            if let Some(pivot) = pivots.get(&col) {
+                for (&p_col, p_val) in &pivot.coeffs {
+                    let entry = row.coeffs.entry(p_col).or_insert_with(BigRational::zero);
+                    *entry -= &factor * p_val;
+                    if entry.is_zero() {
+                        row.coeffs.remove(&p_col);
+                    }
+                }
+                row.rhs_x -= &factor * &pivot.rhs_x;
+                row.rhs_y -= &factor * &pivot.rhs_y;
+            } else {
+                for val in row.coeffs.values_mut() {
+                    *val /= &factor;
+                }
+                row.rhs_x /= &factor;
+                row.rhs_y /= &factor;
+                pivots.insert(col, row);
+                break;
+            }
+        }
+    }
+
+    let solution = pivots
+        .get(&target_col)
+        .unwrap_or_else(|| panic!("{target} is underdetermined by the given instructions"));
+    assert!(
+        solution.rhs_x.is_integer() && solution.rhs_y.is_integer(),
+        "non-integer solution for {target}: ({}, {})",
+        solution.rhs_x,
+        solution.rhs_y
+    );
+
+    Point2D::new(
+        solution.rhs_x.to_integer().to_i64().unwrap(),
+        solution.rhs_y.to_integer().to_i64().unwrap(),
+    )
 }
 
 fn main() {
-    let instructions = read_aoc_input(2026, 07, 1)
+    let instructions: Vec<(String, LocationInstruction)> = read_aoc_input(2026, 07, 1)
         .iter()
         .map(parse_instruction)
-        .collect_vec();
-    let (resolved_raw, mut original_instructions): (
-        Vec<(String, LocationInstruction)>,
-        Vec<(String, LocationInstruction)>,
-    ) = instructions
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .partition(|(_, v)| matches!(v, LocationInstruction::At(_)));
-    let mut resolved_instructions: HashMap<String, Point2D<i64>> = resolved_raw
-        .into_iter()
-        .map(|(k, v)| match v {
-            LocationInstruction::At(point) => (k, point),
-            _ => panic!("not a point in resolved_instructions"),
-        })
         .collect();
 
-    resolve_exhaustive(&mut original_instructions, &mut resolved_instructions);
-    let result = resolved_instructions["SHOVEL"];
-    println!("{}", result);
+    let shovel = solve_for_target(&instructions, "SHOVEL");
+    println!("Part 1 (SHOVEL): {},{}", shovel.x, shovel.y);
 
-    // This crashes, do I need to solve linear equations? ugh
-    let result = resolved_instructions["X"];
-    println!("{}", result);
+    let x = solve_for_target(&instructions, "X");
+    println!("Part 2 (X): {},{}", x.x, x.y);
 }
